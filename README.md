@@ -6,6 +6,18 @@
 
 > Asistente de escritorio para entrevistas de trabajo en tiempo real. Captura el audio del sistema, transcribe el habla de la entrevista continuamente, traduce la pregunta al español y genera sugerencias de respuesta estructuradas utilizando modelos de IA locales.
 
+## 📑 Índice
+
+- [📋 Descripción General](#-descripción-general)
+- [🏗️ Arquitectura del Sistema](#️-arquitectura-del-sistema)
+- [🛠️ Requisitos del Sistema](#️-requisitos-del-sistema)
+- [📂 Estructura del Proyecto](#-estructura-del-proyecto)
+- [🚀 Instalación y Puesta en Marcha](#-instalación-y-puesta-en-marcha)
+- [📖 Modo de Uso](#-modo-de-uso)
+- [⚙️ Variables de Entorno](#️-variables-de-entorno)
+- [🧪 Pruebas y Calidad de Código](#-pruebas-y-calidad-de-código)
+- [📄 Licencia](#-licencia)
+
 ---
 
 ## 📋 Descripción General
@@ -67,15 +79,28 @@ El proyecto sigue una arquitectura desacoplada por capas:
 
 ## 🛠️ Requisitos del Sistema
 
-- **Sustrato SO:** Linux (probado y optimizado para Fedora / Ubuntu con Wayland/X11).
-- **Contenedores:** Podman (recomendado) o Docker / Docker Compose.
-- **Librerías del Host (Fedora):**
-  ```bash
-  sudo dnf install webkit2gtk4.1-devel gtk3-devel librsvg2-devel pulseaudio-utils
-  ```
-- **Node.js & Rust:** Node.js v18+ y Rust (para compilar y ejecutar Tauri v2).
-- **Python:** Python 3.12+.
-- **Ollama:** Instalado y ejecutándose en el host (`http://127.0.0.1:11434`) con modelos compatibles (ej. `llama3`, `mistral`, `qwen2.5`).
+| Componente | Requisito |
+|---|---|
+| **SO** | Linux (probado en Fedora / Ubuntu, Wayland y X11) |
+| **Docker** | Podman (recomendado) o Docker con Compose |
+| **Python** | 3.12+ en el host (capturador de audio) y dentro del contenedor |
+| **Node.js** | v18+ (para el frontend Tauri) |
+| **Rust** | Stable (necesario para compilar Tauri v2) |
+| **Ollama** | Instalado y ejecutándose en el host (`http://127.0.0.1:11434`) con un modelo 7B (ej. `llama3`, `mistral`, `qwen2.5`) |
+| **Captura de audio** | `parec` (pulseaudio-utils) o `pw-record` (pipewire-tools) |
+
+**Dependencias del host:**
+
+Fedora:
+```bash
+sudo dnf install webkit2gtk4.1-devel gtk3-devel librsvg2-devel pulseaudio-utils
+```
+
+Ubuntu/Debian:
+```bash
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
+  libssl-dev libayatana-appindicator3-dev librsvg2-dev pulseaudio-utils
+```
 
 ---
 
@@ -103,6 +128,17 @@ SpeakAssist/
 
 ## 🚀 Instalación y Puesta en Marcha
 
+El proyecto tiene **4 piezas** que deben arrancar en este orden: `Ollama` (host), `speakassist-backend` (contenedor), `speakassist-frontend` (host) y `audio-capturer` (host, lo invoca automáticamente el frontend).
+
+### 0. Clonar el repositorio
+
+```bash
+git clone https://github.com/XAnthekiraX/SpeackAssist
+cd SpeakAssist
+```
+
+---
+
 ### 1. Iniciar el Servidor Ollama (Host)
 
 Asegúrate de que Ollama esté corriendo en tu máquina con acceso a la GPU:
@@ -116,15 +152,27 @@ Verifica los modelos disponibles:
 ollama list
 ```
 
+Si no tienes ninguno, descarga uno compatible (por ejemplo, `qwen2.5`):
+```bash
+ollama pull qwen2.5
+```
+
+> El servidor debe quedar escuchando en `http://127.0.0.1:11434`.
+
 ---
 
 ### 2. Levantar el Backend (Contenedor)
 
-Navega a la carpeta del backend y ejecuta el contenedor mediante Podman o Docker:
+Navega a la carpeta del backend. Opcional: crea el `.env` copiando el ejemplo (todas las variables tienen valor por defecto, el backend arranca incluso sin `.env`):
 
 ```bash
 cd speakassist-backend
+cp .env.example .env
+```
 
+Ejecuta el contenedor mediante Podman o Docker:
+
+```bash
 # Opción A: Con Podman Compose (Recomendado en Fedora)
 podman-compose up --build
 
@@ -137,23 +185,64 @@ El servidor estará escuchando en `http://127.0.0.1:8000`. Puedes verificar el e
 curl http://127.0.0.1:8000/api/v1/config
 ```
 
+> El contenedor usa `network_mode: host`, por lo que alcanza a Ollama directamente en `127.0.0.1:11434`.
+
 ---
 
-### 3. Ejecutar la Aplicación Overlay (Frontend)
+### 3. Preparar el Capturador de Audio (Host)
 
-En otra terminal, navega al frontend, instala las dependencias y lanza el entorno de desarrollo Tauri:
+El capturador es un script de Python 3 (`audio-capturer/capturer.py`) que lee el monitor de audio del sistema (PipeWire/PulseAudio). El overlay lo invoca solo, pero puedes probarlo manualmente:
+
+```bash
+python3 audio-capturer/capturer.py --session <session_id>
+```
+
+**Requisito:** tener instalado `parec` (pulseaudio-utils) o `pw-record` (pipewire-tools).
+
+**Variables de entorno del capturador:**
+
+| Variable | Descripción | Valor por defecto |
+|---|---|---|
+| `SPEAKASSIST_BACKEND_URL` | URL base del backend | `http://127.0.0.1:8000` |
+| `SPEAKASSIST_AUDIO_DEVICE` | Fuente/monitor PulseAudio | `@DEFAULT_MONITOR@` |
+| `SPEAKASSIST_PYTHON` | Ejecutable de Python usado por el overlay | `python3` |
+
+---
+
+### 4. Ejecutar la Aplicación Overlay (Frontend)
+
+En otra terminal, navega al frontend, crea el `.env` opcional e instala las dependencias:
 
 ```bash
 cd speakassist-frontend
-
-# Instalar dependencias
+cp .env.example .env
 npm install
+```
 
-# Iniciar la aplicación en modo desarrollo
+**Modo desarrollo** — lanza Vite + la ventana Tauri:
+
+```bash
 npm run tauri dev
 ```
 
-> **Nota:** El overlay se encargará automáticamente de invocar el capturador de audio nativo (`audio-capturer/capturer.py`) al iniciar una sesión.
+Al pulsar **Iniciar Sesión** dentro de la app, el overlay invocará automáticamente `audio-capturer/capturer.py`.
+
+**Compilar para producción (AppImage):**
+
+```bash
+npm run tauri build
+```
+
+El instalable se genera en `src-tauri/target/release/bundle/appimage/`.
+
+---
+
+### Resumen del orden de arranque
+
+1. `ollama serve` (y asegurar un modelo descargado)
+2. `cd speakassist-backend && podman-compose up --build`
+3. `cd speakassist-frontend && npm install && npm run tauri dev`
+4. En la app: selecciona idioma y modelo → **Iniciar Sesión**
 
 ---
 

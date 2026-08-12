@@ -1,0 +1,30 @@
+# SpeakAssist backend compose file.
+# Requirements per docs/backend/DEPLOYMENT.md:
+# - Service name: backend
+# - Network mode: host (reaches Ollama at 127.0.0.1:11434)
+# - Bind mount ./exports to /app/exports
+# - Whisper cache volume for model persistence
+# - All environment variables from DEPLOYMENT.md
+
+services:
+  backend:
+    build: .
+    container_name: speakassist-backend
+    network_mode: host
+    volumes:
+      # :Z re-labels the bind mount for SELinux (Fedora Enforcing), allowing
+      # the container to write exported Markdown files into ./exports.
+      - ./exports:/app/exports:Z
+      - whisper-cache:/root/.cache/huggingface
+    environment:
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://127.0.0.1:11434}
+      - WHISPER_MODEL_SIZE=${WHISPER_MODEL_SIZE:-small}
+      - PORT=${PORT:-8000}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - EXPORT_DIR=${EXPORT_DIR:-/app/exports}
+      - MAX_CONTEXT_QUESTIONS=${MAX_CONTEXT_QUESTIONS:-5}
+      - PAUSE_QUESTION_THRESHOLD_MS=${PAUSE_QUESTION_THRESHOLD_MS:-1500}
+      - MIN_QUESTION_LENGTH=${MIN_QUESTION_LENGTH:-2}
+
+volumes:
+  whisper-cache:

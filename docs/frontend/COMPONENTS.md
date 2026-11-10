@@ -47,6 +47,7 @@ App
 │   ├── SessionSummary
 │   └── ActionRow
 ├── FloatingChip
+├── ResizeGrip
 ├── ToggleButton
 ├── CloseButton
 └── StatusDot
@@ -304,7 +305,7 @@ Props:
 
 - The 56 px pill that restores the panel.
 - Contains a status dot and the chat icon.
-- Forwards the mouse handlers used to drag the window (`startWindowDrag`); a click without movement restores the panel.
+- Forwards `onMouseDown` to `useDraggable`, which moves the surface by following the pointer (native window drag on X11); a click without movement restores the panel.
 
 Props:
 
@@ -313,8 +314,20 @@ Props:
 | `sessionActive` | boolean |
 | `onClick` | function |
 | `onMouseDown` | function |
-| `onMouseMove` | function |
-| `onMouseUp` | function |
+
+## ResizeGrip
+
+- Corner affordance that resizes the overlay surface, since a `wlr-layer-shell` surface has no compositor-managed borders on Wayland.
+- Tracks the pointer on the bottom-right corner, clamps to `min`/`max`, and calls `onResize` with the new logical size (already applied through `overlay_resize`).
+
+Props:
+
+| Prop | Type |
+|------|------|
+| `size` | `SurfaceSize` |
+| `min` | `SurfaceSize` |
+| `max` | `SurfaceSize` |
+| `onResize` | function |
 
 ## ToggleButton
 

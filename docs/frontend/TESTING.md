@@ -39,9 +39,9 @@ Required components:
 - `IdleForm`: validation, submit disable rules, options rendering.
 - `LanguageSelect`: default `auto`, option values.
 - `ModelSelect`: loading state, empty state, selection.
-- `KeyPointsCard`: thinking, ready, failed variants.
+- `AssistantBubble`: thinking, ready, failed variants.
 - `ErrorNotice`: renders the given message.
-- `TranscriptSection`: collapse toggle, timestamp format, truncation at 200.
+- `ChatView`: bubble grouping by speaker, timestamp format, truncation at 200.
 - `FloatingChip`: active and inactive status dot.
 - `ToggleButton`: renders the correct `aria-label` per state.
 
@@ -59,7 +59,7 @@ Required hooks:
 Required scenarios:
 
 - Start flow: fill form, mock model load, mock `POST /api/v1/sessions`, assert Active State renders.
-- Event flow: fake WebSocket emits `question_detected`, `suggestion_ready`, assert key points render.
+- Event flow: fake WebSocket emits `question_detected`, `suggestion_ready`, assert the suggested answer renders in `AssistantBubble`.
 - Failure flow: fake WebSocket emits `suggestion_failed`, assert error notice and active session.
 - Stop and export flow: mock stop and export responses, assert Ended State and "Exportado".
 - Toggle flow: toggle to Floating Chip and back.
@@ -74,7 +74,7 @@ Required scenarios:
 
 - Coverage of `src/components` and `src/hooks` MUST be at least 80%.
 - Coverage of `src/api` MUST be at least 60%.
-- Tests MUST run without a running backend container.
+- Tests MUST run without a running backend sidecar.
 
 ## Rules
 

@@ -28,9 +28,11 @@ from __future__ import annotations
 import io
 import logging
 import math
+import os
 import struct
 import wave
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 from speakassist.domain.errors import TranscriptionError
@@ -47,6 +49,17 @@ SAMPLE_RATE = 16000
 # does not hallucinate speech on monitor silence. Speech captured at any
 # audible level is far above this threshold.
 SILENCE_RMS_THRESHOLD = 20.0
+
+
+def _cache_root() -> Path:
+    """User cache directory for the Whisper model (docs/backend/INTEGRATIONS.md).
+
+    Lives outside the packaged sidecar so the model downloads only on first
+    run and survives application upgrades.
+    """
+    base = os.environ.get("XDG_CACHE_HOME", "").strip()
+    root = Path(base).expanduser() if base else Path.home() / ".cache"
+    return root / "speakassist" / "whisper"
 
 
 def _rms(pcm: bytes) -> float:
@@ -111,10 +124,13 @@ class FasterWhisperEngine:
         if self._model is None:
             from faster_whisper import WhisperModel
 
+            download_root = _cache_root()
+            download_root.mkdir(parents=True, exist_ok=True)
             self._model = WhisperModel(
                 self._model_size,
                 device="cpu",
                 compute_type="int8",
+                download_root=str(download_root),
             )
         return self._model
 

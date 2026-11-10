@@ -36,7 +36,7 @@ Excludes:
 ## Rendering
 
 - The transcript list renders the latest 200 segments; older segments are truncated.
-- Key points render as a plain list without animation.
+- The suggested answer renders as a single block without animation.
 - WebSocket messages are batched into React state updates per event.
 - The overlay MUST not drop frames while the session is active.
 

@@ -33,7 +33,7 @@ Excludes:
 
 - The main content area is a `main` landmark.
 - The session status change announces via `aria-live="polite"`.
-- The KeyPointsCard announces "nuevos puntos clave" when a suggestion arrives.
+- The AssistantBubble announces the suggested answer when `suggestionStatus` becomes `ready`.
 - The ThinkingIndicator announces "Pensando".
 
 ## ARIA Use

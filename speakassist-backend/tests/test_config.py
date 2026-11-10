@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -14,10 +16,20 @@ def test_defaults():
     assert settings.whisper_model_size == "small"
     assert settings.port == 8000
     assert settings.log_level == "info"
-    assert settings.export_dir == "/app/exports"
+    assert settings.export_dir == str(Path.home() / ".local" / "share" / "speakassist" / "exports")
     assert settings.max_context_questions == 5
     assert settings.pause_question_threshold_ms == 1500
     assert settings.min_question_length == 2
+
+
+def test_export_dir_expands_home():
+    settings = Settings(export_dir="~/speakassist-exports")
+    assert settings.export_dir == str(Path.home() / "speakassist-exports")
+
+
+def test_export_dir_absolute_path_is_kept():
+    settings = Settings(export_dir="/tmp/speakassist-exports")
+    assert settings.export_dir == "/tmp/speakassist-exports"
 
 
 def test_ollama_base_url_trailing_slash_is_stripped():

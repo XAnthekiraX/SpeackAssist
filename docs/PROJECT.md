@@ -5,14 +5,15 @@
 ## 1. Overview
 
 - SpeakAssist is a desktop tool for job interview assistance.
-- The core (transcription, LLM, orchestration, interface) runs inside a container. The container works with Podman and Docker.
-- A small native component on the host captures system audio and sends it to the container.
+- The application runs as a single desktop app on the host: Tauri v2 (Rust shell) with React + Vite + TypeScript and Tailwind CSS.
+- The backend orchestration (transcription, LLM, session management) is packaged as a Tauri sidecar: the application starts and stops it automatically, so there is no separate service to launch.
+- A native host component captures system audio and streams it to the application's transcription engine.
 - The tool assists during online job interviews.
 
 ## 2. Goal
 
 - Provide real-time assistance during job interviews without sending interview audio to external services.
-- Display the interviewer's question translated to Spanish and a short list of key points so the user can answer naturally in the interview language.
+- Display the interviewer's question translated to Spanish and a short suggested answer so the user can answer naturally in the interview language.
 
 ## 3. Problem
 
@@ -24,7 +25,7 @@
 ## 4. Target Users
 
 - Primary user: the project owner, a developer attending online job interviews.
-- Usage scenario: an online interview in English or Portuguese. The user starts a session, the tool transcribes the interviewer's audio, and the user reads the translated question and the key points on an always-on-top overlay.
+- Usage scenario: an online interview in English or Portuguese. The user starts a session, the tool transcribes the interviewer's audio, and the user reads the translated question and the suggested answer on an always-on-top overlay.
 
 ## 5. Scope
 
@@ -39,7 +40,7 @@ Includes:
 - Pre-session context injection.
 - Manual session control.
 - Manual export of the session to a Markdown file.
-- Containerized core compatible with Podman and Docker.
+- Single desktop application with the backend bundled as a Tauri sidecar.
 
 Does NOT include:
 
@@ -51,11 +52,11 @@ Does NOT include:
 
 ## 6. Main Functionalities
 
-- `[MVP]` Capture system audio on the host and stream it to the container while a session is active.
+- `[MVP]` Capture system audio on the host and stream it to the application while a session is active.
 - `[MVP]` Transcribe audio in real time and detect the interview language automatically.
 - `[MVP]` Detect interviewer questions through the manual Entrevistador/Yo toggle.
 - `[MVP]` Translate the transcript and each question to Spanish and show them in the chat overlay.
-- `[MVP]` Generate a suggested answer as 3 to 5 short key points in the interview language plus their Spanish translation.
+- `[MVP]` Generate a suggested answer as a single context-aware answer in the interview language plus its Spanish translation.
 - `[MVP]` Accept pre-session context (role, stack, projects, relevant information) and include it in every answer generation.
 - `[MVP]` Set the CEFR answer level (A1–C2) inside the context toggle; suggested answers are written at that level.
 - `[MVP]` List the installed Ollama models (`ollama list`) and let the user select the model per session.
@@ -76,7 +77,7 @@ Does NOT include:
 - The system detects each interviewer question within the continuous transcript.
 - The system translates each detected question to Spanish.
 - The system shows each translated question in the overlay.
-- The system generates a suggested answer with 3 to 5 key points for each detected question.
+- The system generates a single context-aware suggested answer for each detected question.
 - The system generates the suggested answer in the interview language.
 - The system detects the interview language automatically from the audio.
 - The overlay lists all models returned by `ollama list`.
@@ -91,8 +92,8 @@ Does NOT include:
 ### Non-Functional Requirements
 
 - The MVP runs on Linux Fedora with Wayland.
-- The containerized core runs with Podman and with Docker.
-- The audio capturer runs natively on the host, outside the container.
+- The application runs as a single native desktop app; the backend sidecar starts and stops with it.
+- The audio capturer runs as a native host component, outside the backend sidecar.
 - The system generates a suggested answer in less than 10 seconds on the target hardware.
 - The target hardware is a GPU with 4 GB of VRAM.
 - AI models must fit in 4 GB of VRAM. Use q4 quantization with 7B-class models.
@@ -106,7 +107,7 @@ Flow 1 — Session:
 ```text
 User optionally enables "Añadir contexto" and writes pre-session context
   -> User presses Start Session
-  -> Host audio capturer streams system audio to the container
+  -> Host audio capturer streams system audio to the application
   -> Whisper transcribes continuously
   -> User presses Stop Session
 ```
@@ -118,7 +119,7 @@ Continuous transcript (chat bubbles with transcription + translation)
   -> User switches the toggle to Yo
   -> Last interviewer segment becomes the question
   -> Question translated to Spanish
-  -> Ollama generates 3 to 5 key points + their Spanish translation (using the pre-session context when provided)
+  -> Ollama generates a single context-aware answer + its Spanish translation (using the pre-session context when provided)
   -> Assistant AI bubble shown in the chat
 ```
 
@@ -133,13 +134,13 @@ User presses Export
 
 ## 9. Technologies
 
-- Container runtime = Podman (default). Docker-compatible setup (Dockerfile and docker-compose.yml). Justification: Podman is native to Fedora, daemonless, and its CLI is compatible with Docker.
-- Speech-to-text = Whisper through faster-whisper. Default model size `small` (int8, CPU in the container).
-- Local LLM = Ollama. The user selects the model from `ollama list`. Ollama runs on the host and uses the host GPU. Default models installed on the host are user-managed.
-- Overlay interface = Tauri v2 (Rust shell) with React + Vite + TypeScript and Tailwind CSS. Runs on the host, outside the container.
-- Backend orchestration = Python 3.12 with FastAPI. Runs in the container on CPU.
-- Audio capture = PipeWire/PulseAudio monitor (host component, Linux MVP). Streams PCM 16-bit mono 16 kHz to the backend over WebSocket.
-- Audio transport (host to container) = WebSocket binary frames.
+- Application shell = Tauri v2 (Rust). It builds one desktop artifact and manages the lifecycle of the backend sidecar and the audio capturer.
+- Speech-to-text = Whisper through faster-whisper. Default model size `small` (int8, CPU).
+- Local LLM = Ollama. The user selects the model from `ollama list`. Ollama runs as an external local service and uses the host GPU. Default models installed on the host are user-managed.
+- Overlay interface = React + Vite + TypeScript and Tailwind CSS rendered inside the Tauri shell. Runs on the host.
+- Backend orchestration = Python 3.12 with FastAPI. Runs as a Tauri sidecar on CPU.
+- Audio capture = PipeWire/PulseAudio monitor (native host component, Linux MVP). Streams PCM 16-bit mono 16 kHz to the backend over WebSocket.
+- Audio transport (host to application sidecar) = WebSocket binary frames.
 - Translation = Google Translate web endpoint (fast, non-LLM, ~100–500 ms per bubble) for real-time bubble translation.
 - Answer generation = local LLM through Ollama. The selected model generates the suggested answers.
 - Question detection = manual speaker toggle (Entrevistador/Yo); silence-pause detection is superseded.
@@ -158,8 +159,8 @@ User presses Export
 
 - The GPU has 4 GB of VRAM. AI models must run with q4 quantization (7B class).
 - The MVP targets Linux Fedora with Wayland.
-- The container cannot capture the host system audio. The audio capturer must run natively on the host.
-- Wayland restricts always-on-top windows. The overlay technology must support always-on-top behavior on Wayland.
+- The backend sidecar does not capture system audio itself. The audio capturer runs as a native host component launched by the application.
+- Wayland restricts always-on-top `xdg_toplevel` windows and has no keep-above request. The overlay runs as a `wlr-layer-shell` surface on the `overlay` layer (level 3): it stacks above every normal window and above Quickshell (`top` layer), has no Hyprland decorations or taskbar entry, and its position/size are controlled via margins and the GTK size request rather than `setPosition`/`setSize`. On X11 it degrades to a regular always-on-top window.
 - The interview platform is not fixed. The tool must not depend on a specific platform.
 - The interface default language is Spanish.
 - The core flow is local. Cloud services are optional and secondary.
@@ -177,7 +178,7 @@ Question detected from the transcript
         |
 Question translated to Spanish -> shown in the overlay
         |
-Ollama generates 3 to 5 key points in the interview language
+Ollama generates a single context-aware answer in the interview language
         |
 Always-on-top overlay (toggle with Ctrl+Alt+S)
         |
@@ -201,10 +202,11 @@ Manual export of the session to Markdown
 
 ### Confirmed
 
-- The core runs in a container. Podman is the default; Docker is supported.
-- A native host component captures system audio outside the container.
-- The backend runs in the container on CPU with Python 3.12 and FastAPI.
-- Audio flows from the host capturer to the container over a WebSocket as PCM 16-bit mono 16 kHz frames.
+- The application is a single Tauri v2 desktop app. The backend Python/FastAPI runs as a Tauri sidecar started and stopped by the app; no separate service is launched by the user.
+- A native host component captures system audio and is launched by the application.
+- The backend runs on CPU with Python 3.12 and FastAPI.
+- Audio flows from the host capturer to the backend sidecar over a WebSocket as PCM 16-bit mono 16 kHz frames.
+- Podman/Docker are no longer part of the runtime; they may be used only as optional development tooling.
 - Whisper performs real-time transcription with automatic language detection. Default model size `small`, int8, CPU.
 - Ollama runs on the host and uses the host GPU. The backend connects with HTTP at `127.0.0.1:11434`.
 - The interface reads `ollama list` so the user selects the model per session.
@@ -214,13 +216,13 @@ Manual export of the session to Markdown
 - The suggested answer is generated in the interview language plus its Spanish translation.
 - The suggested answer is written at the session's CEFR answer level (A1–C2) when one is set.
 - Real-time bubble translation uses the Google Translate web endpoint; answer generation uses the selected Ollama model.
-- The suggested answer contains 3 to 5 key points.
+- The suggested answer is a single context-aware answer plus its Spanish translation.
 - The Active state renders as a chat: interviewer bubbles on the left, user bubbles on the right, and an Assistant AI bubble with the suggestions.
 - When provided, the pre-session context is injected into every answer generation.
 - The LLM context window is the optional pre-session context plus the last 5 questions and answers.
 - Sessions start and stop manually and capture continuous audio.
 - Sessions are transient in memory. No database exists.
-- Sessions are exported manually to Markdown into a mounted `./exports` volume.
+- Sessions are exported manually to Markdown into `EXPORT_DIR` (default `~/.local/share/speakassist/exports`).
 - The overlay is an always-on-top Tauri v2 window on the host (React + Vite + TypeScript, Tailwind CSS).
 - The overlay is draggable, resizable, and collapses to a 56 px Floating Chip.
 - The overlay visibility toggles with a configurable global hotkey. Default `Ctrl+Alt+S`. A visible toggle button is always available.

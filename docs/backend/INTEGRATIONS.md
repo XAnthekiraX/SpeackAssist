@@ -6,7 +6,20 @@
 - Defines the Ollama contract.
 - Defines the Google Translate contract.
 - Defines the Whisper contract.
-- Defines the Audio Capturer contract.
+- Defines the Audio Capturer contract (now integrated within the unified application).
+
+## Scope
+
+Includes:
+
+- Ollama HTTP calls.
+- Google Translate HTTP calls.
+- faster-whisper usage.
+- Audio Capturer network contract (now part of the unified application).
+
+Excludes:
+
+- Overlay frontend internals.
 
 ## Scope
 
@@ -35,7 +48,7 @@ Base URL:
 - `OLLAMA_BASE_URL` environment variable.
 - Default: `http://127.0.0.1:11434`.
 
-The backend MUST reach Ollama over the host network. The container runs with host networking.
+The backend MUST reach Ollama over the local loopback interface. Ollama runs as a local host service.
 
 ### GET /api/tags
 
@@ -95,7 +108,7 @@ non-LLM engine: ~100–500 ms per bubble versus seconds for the local LLM.
 - A translation failure raises the underlying `httpx` exception; the
   `TranslationService` logs it at `warning` and emits no event, so the session
   keeps running.
-- Requires outbound internet access from the container (host networking).
+- Requires outbound internet access from the host.
 
 ## Whisper (faster-whisper)
 
@@ -104,7 +117,7 @@ non-LLM engine: ~100–500 ms per bubble versus seconds for the local LLM.
 - Quantization: int8.
 - Device: CPU.
 - Compute type: `int8`.
-- The model cache lives in a mounted volume so the model downloads on first run only.
+- The model cache lives in a user cache directory so the model downloads on first run only.
 - Language: derived from the session override. When `null`, Whisper auto-detects from the first segment.
 - Chunks are decoded in order. Per-segment output includes `text`, `start`, and `end`.
 - Near-silent chunks (RMS below `SILENCE_RMS_THRESHOLD`, ~-64 dBFS) are discarded before the model is invoked, so monitor silence never produces hallucinated segments (e.g. repeated "you") and never locks the interview language.
@@ -114,8 +127,7 @@ non-LLM engine: ~100–500 ms per bubble versus seconds for the local LLM.
 
 Role:
 
-- Runs natively on the host, outside the container.
-- Captures the system audio monitor.
+- Captures system audio monitor.
 - Connects to `WS /api/v1/sessions/{session_id}/audio`.
 - Resamples to PCM 16-bit little-endian, mono, 16 kHz.
 - Sends continuous binary `Frame` messages while the session is active.
@@ -134,11 +146,12 @@ Contract summary:
 
 Implementation (reference):
 
-- Location: `audio-capturer/capturer.py` (repo root), runs natively on the host, outside the container.
+- Location: `audio-capturer/capturer.py` (repo root).
 - Host requirements: `python3` and `parec` (package `pulseaudio-utils`) or `pw-record` (package `pipewire-tools`).
 - Captures the monitor as raw PCM: `parec --device @DEFAULT_MONITOR@ --format s16le --rate 16000 --channels 1 --raw` (`pw-record --format s16 --rate 16000 --channels 1 --raw --target <monitor>` as fallback).
 - WebSocket client: standard library only (RFC 6455), no Python dependencies.
-- The overlay launches it with the Tauri command `start_audio_capture` and stops it with `stop_audio_capture` (frontend wrapper `src/api/audioCapture.ts`).
+- Integrated within the unified application.
+- The application launches it with the Tauri command `start_audio_capture` and stops it with `stop_audio_capture` (frontend wrapper `src/api/audioCapture.ts`).
 - Env vars: `SPEAKASSIST_BACKEND_URL` (default `http://127.0.0.1:8000`), `SPEAKASSIST_AUDIO_DEVICE` (default `@DEFAULT_MONITOR@`); the Tauri shell honors `SPEAKASSIST_PYTHON` for the interpreter.
 - Exits when the server closes the connection (session stop) or on SIGTERM.
 

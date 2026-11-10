@@ -41,9 +41,9 @@ Excludes:
 
 ## Network Exposure
 
-- Port `8000` on `127.0.0.1`.
-- Host networking is used only to reach Ollama at `127.0.0.1:11434`.
-- The Ollama port MUST NOT be exposed from the container to external interfaces.
+- Port `8000` on `127.0.0.1` (backend sidecar).
+- The sidecar reaches Ollama at `127.0.0.1:11434`.
+- The backend port MUST NOT be exposed to external interfaces.
 
 ## Input Sanitization
 
@@ -55,11 +55,11 @@ Excludes:
 ## Secret Management
 
 - The backend requires no secrets.
-- No API keys or tokens are stored in the container.
+- No API keys or tokens are stored by the application.
 
 ## Data Handling
 
-- Audio leaves the host only as a local WebSocket stream to the container.
+- Audio leaves the host only as a local WebSocket stream to the backend sidecar.
 - No audio is sent to external services.
 - Logs MUST NOT contain raw prompts, raw audio, or private context beyond a 200-character truncated prefix. See `LOGGING.md`.
 

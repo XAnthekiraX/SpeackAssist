@@ -24,7 +24,7 @@ Excludes:
 
 - `View state` = The rendered state of the overlay content area.
 - `Question` = A detected interviewer question.
-- `Key Points` = 3 to 5 short lines of the Suggested Answer.
+- `Suggested Answer` = A single context-aware answer in the interview language plus its Spanish translation.
 
 ## Overview
 
@@ -107,7 +107,7 @@ Renders:
 
 - Summary: total questions, total transcript segments, language, model.
 - Export Session button.
-- Last question and key points for reference.
+- Last question and suggested answer for reference.
 - New Session button.
 
 Rules:

@@ -207,6 +207,31 @@ El export unía en un único párrafo todas las burbujas del mismo hablante: `gr
 - **Traducción en vivo**: el evento `segment_translated` llega asíncronamente después de `transcript_segment`; la UI debe mapearlo por `segment_id`.
 - **Env vars de pausa** (`PAUSE_QUESTION_THRESHOLD_MS`, `MIN_QUESTION_LENGTH`) y el módulo `QuestionDetector` se conservan pero quedan fuera del pipeline (detección por toggle).
 
+## Fase L — Consolidación en aplicación única (sidecar de Tauri) (añadida 2026-11-10)
+
+### Problema
+
+El backend se ejecutaba como contenedor independiente (Podman/Docker) que el usuario debía levantar aparte del frontend Tauri. El objetivo es una sola aplicación: el backend Python/FastAPI se empaqueta como sidecar de Tauri y la aplicación lo arranca y detiene automáticamente. Ollama sigue siendo un servicio local externo del host (GPU), y el audio capturer sigue siendo un componente nativo del host lanzado por la app.
+
+### Cambios
+
+| # | Tarea | Acción | Estado |
+|---|-------|--------|--------|
+| L1 | Empaquetar el backend como binario autocontenido y registrarlo como sidecar en `src-tauri/tauri.conf.json` (`externalBin`), con el naming por target triple. | actualizar | completada |
+| L2 | Ajustar `config.py`: `EXPORT_DIR` por defecto al directorio de datos del usuario (`~/.local/share/speakassist/exports`) y caché de Whisper en directorio de usuario; eliminar dependencias de rutas `/app`. | actualizar | completada |
+| L3 | Ciclo de vida del sidecar desde Tauri: arranque en `setup`, espera de disponibilidad en `127.0.0.1:8000`, terminación limpia en `RunEvent::ExitRequested` (sin procesos huérfanos). | actualizar | completada |
+| L4 | Mantener sin cambios el contrato REST/WS en `127.0.0.1:8000` con base path `/api/v1`; verificar CORS para `tauri://localhost`. | actualizar | completada |
+| L5 | Tests: pytest sin contenedor (mocks de Ollama/Whisper) y smoke test de arranque del sidecar que valide `GET /api/v1/config` → 200. | actualizar | completada |
+| L6 | Retirar `Dockerfile` y `docker-compose.yml` del flujo de release; conservarlos solo como herramienta opcional de desarrollo. | actualizar | completada |
+| L7 | Sincronizar documentación backend: `BACKEND.md`, `DEPLOYMENT.md`, `INTEGRATIONS.md`, `SECURITY.md`, `BUSINESS_RULES.md`, `DTOs.md`. | actualizar | completada |
+
+### Notas Fase L
+
+- **Decisión de arquitectura:** sidecar de Tauri (no reescritura en Rust, no PyO3). Menor riesgo y reutiliza el backend existente.
+- **Ollama** permanece fuera de la aplicación (servicio local del host en `127.0.0.1:11434`); no se empaqueta.
+- **Audio Capturer** sigue siendo un componente nativo del host, empaquetado como recurso del bundle y lanzado por comandos Tauri (`start_audio_capture`/`stop_audio_capture`).
+- El puerto `8000` se mantiene en `127.0.0.1` y no se expone a interfaces externas.
+
 ## Reglas del ciclo
 
 - Una tarea por iteración; verificar contra la documentación antes de marcar `completada`.

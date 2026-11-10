@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "io.speakassist.app",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "node scripts/build-sidecar.mjs && npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build && node scripts/build-sidecar.mjs",
     "frontendDist": "../dist"
   },
   "app": {
@@ -20,6 +20,7 @@
         "minHeight": 160,
         "resizable": true,
         "fullscreen": false,
+        "visible": false,
         "alwaysOnTop": true,
         "transparent": true,
         "decorations": false,
@@ -34,9 +35,10 @@
     "active": true,
     "targets": ["appimage", "deb"],
     "category": "Utility",
+    "externalBin": ["binaries/speakassist-backend"],
     "resources": ["../../audio-capturer/capturer.py"],
     "shortDescription": "SpeakAssist overlay",
-    "longDescription": "Always-on-top interview-assistance overlay that shows translated questions and suggested key points.",
+    "longDescription": "Always-on-top interview-assistance overlay that shows translated questions and suggested answers.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

@@ -1,4 +1,9 @@
 # SpeakAssist backend compose file.
+#
+# DEVELOPMENT ONLY (optional). The release artifact is a single desktop app
+# that starts the backend sidecar by itself; nothing here is needed to run or
+# distribute SpeakAssist. Use this only to run the backend standalone.
+#
 # Requirements per docs/backend/DEPLOYMENT.md:
 # - Service name: backend
 # - Network mode: host (reaches Ollama at 127.0.0.1:11434)
@@ -15,7 +20,7 @@ services:
       # :Z re-labels the bind mount for SELinux (Fedora Enforcing), allowing
       # the container to write exported Markdown files into ./exports.
       - ./exports:/app/exports:Z
-      - whisper-cache:/root/.cache/huggingface
+      - whisper-cache:/root/.cache/speakassist
     environment:
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://127.0.0.1:11434}
       - WHISPER_MODEL_SIZE=${WHISPER_MODEL_SIZE:-small}

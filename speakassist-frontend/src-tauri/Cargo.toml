@@ -19,3 +19,9 @@ tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 libc = "0.2"
+
+# Wayland overlay support. `libgtk-layer-shell` is resolved at runtime with
+# dlopen, so no `gtk-layer-shell-devel` package is needed to build.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18", features = ["v3_24"] }
+libloading = "0.8"

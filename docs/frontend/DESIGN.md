@@ -40,7 +40,7 @@ Excludes:
 | `text-primary` | `#E6E9F0` | Primary text |
 | `text-secondary` | `#9AA3B2` | Secondary text |
 | `accent` | `#6366F1` | Translated question highlight |
-| `success` | `#34D399` | Active session and key points |
+| `success` | `#34D399` | Active session and suggested answer |
 | `danger` | `#F87171` | Stop and destructive actions |
 | `warning` | `#FBBF24` | Thinking indicator |
 

@@ -6,6 +6,8 @@ startup. See docs/backend/DEPLOYMENT.md for the full contract.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,6 +15,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ALLOWED_LANGUAGES: list[str] = ["en", "pt"]
 
 LOG_LEVELS: tuple[str, ...] = ("debug", "info", "warning", "error")
+
+# Markdown exports live in the user data directory, outside the packaged
+# sidecar artifact (docs/backend/DEPLOYMENT.md).
+DEFAULT_EXPORT_DIR = "~/.local/share/speakassist/exports"
 
 
 class Settings(BaseSettings):
@@ -24,7 +30,7 @@ class Settings(BaseSettings):
     whisper_model_size: str = Field(default="small", description="faster-whisper model size")
     port: int = Field(default=8000, description="Backend HTTP port")
     log_level: str = Field(default="info", description="Logging level")
-    export_dir: str = Field(default="/app/exports", description="Markdown output directory")
+    export_dir: str = Field(default=DEFAULT_EXPORT_DIR, description="Markdown output directory")
     max_context_questions: int = Field(default=5, description="History window size")
     pause_question_threshold_ms: int = Field(default=1500, description="Silence that ends a potential question segment")
     min_question_length: int = Field(default=2, description="Minimum words for a question")
@@ -87,4 +93,5 @@ class Settings(BaseSettings):
         path = value.strip()
         if not path:
             raise ValueError("EXPORT_DIR must not be empty")
-        return path
+        # ``export_path`` in docs/backend/DTOs.md is an absolute host path.
+        return str(Path(path).expanduser())

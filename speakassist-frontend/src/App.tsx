@@ -1,20 +1,25 @@
-import { invoke } from "@tauri-apps/api/core";
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { MouseEvent } from "react";
+import { cursorPosition, isOverlaySurface, moveOverlay, resizeOverlay, usableOverlayArea } from "./api/overlay";
 import { clampToWorkArea } from "./api/window";
 import { ActivePanel } from "./components/ActivePanel/ActivePanel";
 import { CloseButton } from "./components/CloseButton";
 import { EndedView } from "./components/EndedView/EndedView";
+import { ErrorNotice } from "./components/ErrorNotice";
 import { FloatingChip } from "./components/FloatingChip";
 import { IdleForm } from "./components/IdleForm/IdleForm";
 import { PresentationView } from "./components/PresentationView/PresentationView";
+import { ResizeGrip } from "./components/ResizeGrip";
+import type { SurfaceSize } from "./components/ResizeGrip";
 import { StatusDot } from "./components/StatusDot";
 import { ToggleButton } from "./components/ToggleButton";
 import type { Question, SessionSummary } from "./domain/types";
 import { useDraggable } from "./hooks/useDraggable";
 import { useHotkey } from "./hooks/useHotkey";
 import { useModels } from "./hooks/useModels";
+import { useBackendHealth } from "./hooks/useBackendHealth";
 import { usePresentation } from "./hooks/usePresentation";
 import { useSession } from "./hooks/useSession";
 import { defaultLocale, getT } from "./i18n";
@@ -23,39 +28,122 @@ const PANEL_WIDTH = 380;
 const PANEL_HEIGHT = 600;
 const WINDOW_MARGIN = 12;
 const MIN_WIDTH = 280;
+const MIN_HEIGHT = 160;
 const CHIP_SIZE = 56;
+/** Margen de seguridad al arrastrar dentro del área útil del monitor. */
+const OVERLAY_MARGIN = 4;
 const DEFAULT_HOTKEY = "Ctrl+Alt+S";
+
+interface OverlayBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 export default function App() {
     const [visible, setVisible] = useState(true);
     const [hotkey, setHotkey] = useState(DEFAULT_HOTKEY);
     const [announcement, setAnnouncement] = useState("");
-    const { models, error: modelsError } = useModels();
+    const [overlayMode, setOverlayMode] = useState(false);
+    const [panelSize, setPanelSize] = useState<SurfaceSize>({
+        width: PANEL_WIDTH,
+        height: PANEL_HEIGHT,
+    });
+    const { models, error: modelsError, reload: reloadModels } = useModels();
+    const { status: backendStatus } = useBackendHealth(() => {
+      void reloadModels?.();
+    });
     const { seen: presentationSeen, dismiss: dismissPresentation } = usePresentation();
     const { session, exportStatus, start, stop, exportSession, setSpeaker, setTranslationMode, reset } = useSession();
     const widthRef = useRef(PANEL_WIDTH);
-    const chipDrag = useDraggable();
+    const panelSizeRef = useRef<SurfaceSize>(panelSize);
+    const overlayPositionRef = useRef({ x: WINDOW_MARGIN, y: WINDOW_MARGIN });
+    const overlayBoundsRef = useRef<OverlayBounds>({ x: 0, y: 0, width: 0, height: 0 });
+
+    const clampOverlay = useCallback(
+        (position: { x: number; y: number }, size: SurfaceSize) =>
+            clampToWorkArea(position, overlayBoundsRef.current, size, OVERLAY_MARGIN),
+        [],
+    );
+
+    /**
+     * Arrastre en modo layer-shell: la superficie se mueve con márgenes.
+     *
+     * La posición guardada es la del puntero (sin recortar) y el área útil solo
+     * recorta lo que se pinta. Así, al llegar a un borde y volver, el panel no
+     * se despega del cursor: el recorrido se conserva y el panel reacciona en
+     * cuanto el puntero vuelve a entrar en la zona válida.
+     */
+    const moveOverlayBy = useCallback(
+        (dx: number, dy: number) => {
+            const size: SurfaceSize = visible
+                ? panelSizeRef.current
+                : { width: CHIP_SIZE, height: CHIP_SIZE };
+            const next = {
+                x: overlayPositionRef.current.x + dx,
+                y: overlayPositionRef.current.y + dy,
+            };
+            overlayPositionRef.current = next;
+            const clamped = clampOverlay(next, size);
+            void moveOverlay(clamped.x, clamped.y).catch(() => undefined);
+        },
+        [clampOverlay, visible],
+    );
+
+    /** Al soltar, el panel vuelve a quedar completamente dentro del área útil. */
+    const settleOverlay = useCallback(() => {
+        const size: SurfaceSize = visible
+            ? panelSizeRef.current
+            : { width: CHIP_SIZE, height: CHIP_SIZE };
+        const clamped = clampOverlay(overlayPositionRef.current, size);
+        overlayPositionRef.current = clamped;
+        void moveOverlay(clamped.x, clamped.y).catch(() => undefined);
+    }, [clampOverlay, visible]);
+
+    const chipDrag = useDraggable({
+        moveBy: overlayMode ? moveOverlayBy : undefined,
+        readCursor: overlayMode ? cursorPosition : undefined,
+        onDragEnd: overlayMode ? settleOverlay : undefined,
+    });
 
     const sessionActive = session?.status === "active";
     const sessionRole = session?.status === "active" ? "active" : session ? "ended" : null;
     const previousRoleRef = useRef<string | null>(null);
+
+    const backendReady = backendStatus === "ready";
 
     useHotkey({ hotkey, onToggle: () => setVisible(value => !value) });
 
     useEffect(() => {
         void (async () => {
             const monitor = await currentMonitor();
-            if (monitor) {
-                const scale = monitor.scaleFactor;
-                const x = Math.round(monitor.position.x / scale + monitor.size.width / scale - PANEL_WIDTH - 12);
-                const y = Math.round(monitor.position.y / scale + 12);
-                await getCurrentWindow().setPosition(new LogicalPosition(x, y));
+            const overlay = await isOverlaySurface();
+            setOverlayMode(overlay);
+            if (!monitor) {
+                return;
             }
+            const scale = monitor.scaleFactor;
+            const width = monitor.size.width / scale;
+            const height = monitor.size.height / scale;
+            overlayBoundsRef.current = { x: 0, y: 0, width, height };
+            if (overlay) {
+                const usable = await usableOverlayArea();
+                const area = usable ?? { width, height };
+                overlayBoundsRef.current = { x: 0, y: 0, width: area.width, height: area.height };
+                const position = {
+                    x: Math.round(area.width - PANEL_WIDTH - WINDOW_MARGIN),
+                    y: WINDOW_MARGIN,
+                };
+                overlayPositionRef.current = position;
+                await moveOverlay(position.x, position.y);
+                await resizeOverlay(PANEL_WIDTH, PANEL_HEIGHT);
+                return;
+            }
+            const x = Math.round(monitor.position.x / scale + width - PANEL_WIDTH - WINDOW_MARGIN);
+            const y = Math.round(monitor.position.y / scale + WINDOW_MARGIN);
+            await getCurrentWindow().setPosition(new LogicalPosition(x, y));
         })().catch(() => undefined);
-    }, []);
-
-    useEffect(() => {
-        void invoke<boolean>("set_always_on_top", { value: true }).catch(() => undefined);
     }, []);
 
     useEffect(() => {
@@ -91,6 +179,16 @@ export default function App() {
     useEffect(() => {
         void (async () => {
             const windowApi = getCurrentWindow();
+            if (overlayMode) {
+                const size: SurfaceSize = visible
+                    ? panelSizeRef.current
+                    : { width: CHIP_SIZE, height: CHIP_SIZE };
+                await resizeOverlay(size.width, size.height);
+                const target = clampOverlay(overlayPositionRef.current, size);
+                overlayPositionRef.current = target;
+                await moveOverlay(target.x, target.y);
+                return;
+            }
             if (visible) {
                 const scale = await windowApi.scaleFactor();
                 const panelWidth = widthRef.current / scale;
@@ -117,7 +215,30 @@ export default function App() {
                 await windowApi.setSize(new LogicalSize(CHIP_SIZE, CHIP_SIZE));
             }
         })();
-    }, [visible]);
+    }, [visible, overlayMode, clampOverlay]);
+
+    /** Redimensionado por la esquina (la superficie overlay no tiene bordes). */
+    const handleResize = useCallback(
+        (size: SurfaceSize) => {
+            panelSizeRef.current = size;
+            setPanelSize(size);
+            void resizeOverlay(size.width, size.height).catch(() => undefined);
+            const target = clampOverlay(overlayPositionRef.current, size);
+            overlayPositionRef.current = target;
+            void moveOverlay(target.x, target.y).catch(() => undefined);
+        },
+        [clampOverlay],
+    );
+
+    const handleHeaderMouseDown = useCallback(
+        (event: MouseEvent<HTMLElement>) => {
+            if ((event.target as HTMLElement | null)?.closest("button")) {
+                return;
+            }
+            chipDrag.onMouseDown(event);
+        },
+        [chipDrag.onMouseDown],
+    );
 
     if (!visible) {
         return (
@@ -126,8 +247,6 @@ export default function App() {
                     sessionActive={sessionActive}
                     onClick={chipDrag.onClick(() => setVisible(true))}
                     onMouseDown={chipDrag.onMouseDown}
-                    onMouseMove={chipDrag.onMouseMove}
-                    onMouseUp={chipDrag.onMouseUp}
                 />
             </div>
         );
@@ -145,17 +264,22 @@ export default function App() {
           }
         : null;
 
+    const overlayBounds = overlayBoundsRef.current;
+
     return (
         <main
-            className="glass-panel flex h-full w-full flex-col overflow-hidden"
+            className="glass-panel relative flex h-full w-full flex-col overflow-hidden"
             aria-label={getT(defaultLocale, "app.title")}
         >
             <span className="sr-only" role="status" aria-live="polite">
                 {announcement}
             </span>
             <header
-                data-tauri-drag-region="deep"
-                className="flex shrink-0 items-center gap-2.5 border-b border-border px-4 py-2.5"
+                {...(!overlayMode ? { "data-tauri-drag-region": "deep" } : {})}
+                onMouseDown={overlayMode ? handleHeaderMouseDown : undefined}
+                className={`flex shrink-0 items-center gap-2.5 border-b border-border px-4 py-2.5 ${
+                    overlayMode ? "cursor-grab active:cursor-grabbing" : ""
+                }`}
             >
                 <StatusDot active={sessionActive} />
                 <div className="flex min-w-0 flex-col leading-tight">
@@ -197,6 +321,12 @@ export default function App() {
                     />
                 ) : !presentationSeen ? (
                     <PresentationView onStart={dismissPresentation} />
+                ) : !backendReady ? (
+                    <div className="flex flex-col items-center justify-center py-12 px-4">
+                        <ErrorNotice
+                            message={getT(defaultLocale, "common.connectionError")}
+                        />
+                    </div>
                 ) : (
                     <IdleForm
                         models={models}
@@ -207,6 +337,15 @@ export default function App() {
                     />
                 )}
             </div>
+
+            {overlayMode ? (
+                <ResizeGrip
+                    size={panelSize}
+                    min={{ width: MIN_WIDTH, height: MIN_HEIGHT }}
+                    max={{ width: overlayBounds.width, height: overlayBounds.height }}
+                    onResize={handleResize}
+                />
+            ) : null}
         </main>
     );
 }

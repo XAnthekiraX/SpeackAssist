@@ -71,7 +71,7 @@ User sets the speaker toggle to Entrevistador
   -> Overlay calls POST /sessions/{id}/speaker {speaker: user}
   -> Backend registers the last interviewer segment as a question
   -> Overlay shows the Assistant AI bubble with thinking
-  -> Backend emits suggestion_ready (key points + translated key points)
+  -> Backend emits suggestion_ready (answer + translated answer)
   -> Overlay fills the Assistant AI bubble
 ```
 

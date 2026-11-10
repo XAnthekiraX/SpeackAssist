@@ -29,51 +29,50 @@
 - 🎙️ **Captura de Audio Nativa:** Captura el audio de la llamada desde el sistema (PipeWire/PulseAudio) sin depender de la plataforma de la entrevista (Meet, Zoom, Teams, etc.).
 - ⚡ **Transcripción en Tiempo Real:** Detección de idioma y transcripción continua utilizando `faster-whisper` (`small`, int8) ejecutado en CPU.
 - 💬 **Traducción Inmediata:** Traducción del transcript en tiempo real al español.
-- 🎯 **Detección de Preguntas y Sugerencias:** Conmutador manual *Entrevistador / Yo* para seleccionar la pregunta y generar respuestas en 3 a 5 puntos clave (en el idioma de la entrevista y su traducción al español).
+- 🎯 **Detección de Preguntas y Sugerencias:** Conmutador manual *Entrevistador / Yo* para seleccionar la pregunta y generar una respuesta sugerida única y contextual (en el idioma de la entrevista y su traducción al español).
 - 🧠 **Contexto Pre-Sesión:** Inyección de tu perfil (rol, stack, proyectos, nivel CEFR A1-C2) en el prompt de generación.
-- 🖥️ **Interfaz Overlay Superpuesta:** Aplicación flotante *Always-on-Top* creada con Tauri v2 + React, plegable a un chip Flotante de 56px y conmutarle mediante el atajo de teclado `Ctrl+Alt+S`.
+- 🖥️ **Interfaz Overlay Superpuesta:** Aplicación flotante *Always-on-Top* creada con Tauri v2 + React, plegable a un chip Flotante de 56px y conmutarle mediante el atajo de teclado `Ctrl+Alt+S`. En Wayland se implementa como superficie `wlr-layer-shell` de nivel `overlay`, por encima de ventanas normales y de Quickshell, sin decoraciones ni entrada en la barra de tareas.
 - 📄 **Exportación a Markdown:** Guarda el registro completo del chat (burbujas con texto original y su traducción al español, timestamps `mm:ss`, contexto previo y respuestas sugeridas adjuntas a su pregunta) en un archivo `.md`.
-- 🔒 **Procesamiento 100% Local:** Ejecución containerizada del core con IA local mediante **Ollama** en la GPU del host.
+- 🔒 **Procesamiento 100% Local:** Aplicación única de escritorio con el backend empaquetado como sidecar y IA local mediante **Ollama** en la GPU del host.
 
 ---
 
 ## 🏗️ Arquitectura del Sistema
 
-El proyecto sigue una arquitectura desacoplada por capas:
+El proyecto es **una sola aplicación de escritorio**. El backend se empaqueta como sidecar y la app lo arranca y detiene:
 
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
-│                      SISTEMA HOST (Linux)                       │
+│                      APLICACIÓN (Tauri v2)                      │
 │                                                                 │
 │  ┌──────────────────────┐           ┌────────────────────────┐  │
 │  │ Audio Capturer       │  WS PCM   │ Overlay Interface      │  │
-│  │ (parec / pw-record)  ├──────────►│ (Tauri v2 + React)     │  │
+│  │ (parec / pw-record)  ├──────────►│ (React + TypeScript)   │  │
 │  └──────────┬───────────┘  16kHz    └──────────┬─────────────┘  │
 │             │                                  │                │
 │             └───────────┐          ┌───────────┘                │
 │                         │ WS / HTTP│ REST / WS                  │
 │                         ▼          ▼                            │
 │  ┌───────────────────────────────────────────────────────────┐  │
-│  │                  CONTENEDOR (Podman / Docker)             │  │
+│  │         BACKEND SIDECAR (proceso gestionado por Tauri)    │  │
 │  │                                                           │  │
 │  │   FastAPI (Python 3.12) Base Path: /api/v1               │  │
 │  │   ├── Whisper Service (CPU / faster-whisper small)        │  │
 │  │   ├── Session & Assistant Services                        │  │
 │  │   └── Export Service                                      │  │
 │  └──────────────────────────┬────────────────────────────────┘  │
-│                             │                                   │
 │                             │ HTTP (127.0.0.1:11434)            │
-│                             ▼                                   │
-│  ┌───────────────────────────────────────────────────────────┐  │
-│  │ Ollama (Host GPU - Modelos 7B / q4)                       │  │
-│  └───────────────────────────────────────────────────────────┘  │
+└─────────────────────────────┼───────────────────────────────────┘
+                              ▼
+┌─────────────────────────────────────────────────────────────────┐
+│ Ollama (servicio local del host - GPU - modelos 7B / q4)        │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-1. **Audio Capturer (Host):** Componente nativo en Python (`audio-capturer/capturer.py`) que lee el monitor de audio de PipeWire/PulseAudio y transmite tramas PCM 16-bit mono 16kHz vía WebSockets.
-2. **Backend Core (Contenedor):** FastAPI en Python 3.12 (`speakassist-backend`). Procesa la transcripción con Whisper en CPU y orquesta la interacción con Ollama y la traducción. Se ejecuta en Podman/Docker exponiendo el puerto `8000` en `127.0.0.1`.
-3. **Ollama (Host):** Servidor LLM corriendo en el host que aprovecha la GPU (requiere ~4 GB VRAM). Expone la API en `http://127.0.0.1:11434`.
-4. **Overlay Frontend (Host):** Aplicación de escritorio Tauri v2 (`speakassist-frontend`) construida con React, TypeScript y Tailwind CSS. Se ejecuta en el host como una ventana siempre visible sobre otras aplicaciones.
+1. **Audio Capturer (host):** Componente nativo en Python (`audio-capturer/capturer.py`) que lee el monitor de audio de PipeWire/PulseAudio y transmite tramas PCM 16-bit mono 16kHz vía WebSockets. Lo lanza la app.
+2. **Backend sidecar:** FastAPI en Python 3.12 (`speakassist-backend`), empaquetado como sidecar de Tauri. Procesa la transcripción con Whisper en CPU y orquesta Ollama y la traducción. Escucha en `127.0.0.1:8000`; la app lo arranca y lo detiene automáticamente.
+3. **Ollama (host):** Servicio local externo que aprovecha la GPU (requiere ~4 GB VRAM) en `http://127.0.0.1:11434`. No se empaqueta con la aplicación.
+4. **Overlay (Tauri):** Aplicación de escritorio Tauri v2 (`speakassist-frontend`) con React, TypeScript y Tailwind CSS. Superficie flotante siempre visible (capa `overlay` de `wlr-layer-shell` en Wayland; ventana *always-on-top* clásica en X11).
 
 ---
 
@@ -82,8 +81,7 @@ El proyecto sigue una arquitectura desacoplada por capas:
 | Componente | Requisito |
 |---|---|
 | **SO** | Linux (probado en Fedora / Ubuntu, Wayland y X11) |
-| **Docker** | Podman (recomendado) o Docker con Compose |
-| **Python** | 3.12+ en el host (capturador de audio) y dentro del contenedor |
+| **Python** | 3.12+ en el host (capturador de audio y backend sidecar) |
 | **Node.js** | v18+ (para el frontend Tauri) |
 | **Rust** | Stable (necesario para compilar Tauri v2) |
 | **Ollama** | Instalado y ejecutándose en el host (`http://127.0.0.1:11434`) con un modelo 7B (ej. `llama3`, `mistral`, `qwen2.5`) |
@@ -94,13 +92,19 @@ El proyecto sigue una arquitectura desacoplada por capas:
 Fedora:
 ```bash
 sudo dnf install webkit2gtk4.1-devel gtk3-devel librsvg2-devel pulseaudio-utils
+# Opcional en Wayland: capa overlay real (se carga por dlopen, sin -devel)
+sudo dnf install gtk-layer-shell
 ```
 
 Ubuntu/Debian:
 ```bash
 sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
   libssl-dev libayatana-appindicator3-dev librsvg2-dev pulseaudio-utils
+# Opcional en Wayland
+sudo apt install libgtk-layer-shell0
 ```
+
+> En Hyprland, el desenfoque de cristal de las capas no se aplica a superficies que no son ventanas. Si quieres mantenerlo, añade `layerrule = blur, speakassist` a `hyprland.conf`.
 
 ---
 
@@ -110,13 +114,13 @@ sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev
 SpeakAssist/
 ├── audio-capturer/        # Script nativo de captura de audio del host (PipeWire/Pulse)
 │   └── capturer.py
-├── speakassist-backend/   # Core en Python 3.12 / FastAPI (Containerized)
+├── speakassist-backend/   # Backend Python 3.12 / FastAPI (empaquetado como sidecar)
 │   ├── src/speakassist/   # Código fuente del backend (API, Servicios, Dominio)
 │   ├── tests/             # Tests unitarios e integración (pytest)
-│   ├── exports/           # Directorio donde se guardan las exportaciones .md
-│   ├── Dockerfile
-│   └── docker-compose.yml
-├── speakassist-frontend/  # Overlay Tauri v2 + React 18 + TypeScript + Tailwind
+│   ├── exports/           # Exportaciones .md en desarrollo
+│   ├── Dockerfile         # Opcional, solo desarrollo
+│   └── docker-compose.yml # Opcional, solo desarrollo
+├── speakassist-frontend/  # App Tauri v2 + React 18 + TypeScript + Tailwind
 │   ├── src/               # Componentes React, hooks, API y traducciones (i18n)
 │   └── src-tauri/         # Configuración y código fuente Rust de Tauri
 ├── docs/                  # Documentación detallada del proyecto (Source of Truth)
@@ -128,7 +132,7 @@ SpeakAssist/
 
 ## 🚀 Instalación y Puesta en Marcha
 
-El proyecto tiene **4 piezas** que deben arrancar en este orden: `Ollama` (host), `speakassist-backend` (contenedor), `speakassist-frontend` (host) y `audio-capturer` (host, lo invoca automáticamente el frontend).
+La aplicación es **una sola pieza**: `Ollama` es el único servicio local que debes arrancar tú. La app lanza automáticamente el backend sidecar y el capturador de audio.
 
 ### 0. Clonar el repositorio
 
@@ -161,37 +165,37 @@ ollama pull qwen2.5
 
 ---
 
-### 2. Levantar el Backend (Contenedor)
+### 2. Compilar y Ejecutar la Aplicación
 
-Navega a la carpeta del backend. Opcional: crea el `.env` copiando el ejemplo (todas las variables tienen valor por defecto, el backend arranca incluso sin `.env`):
+Navega a la carpeta del frontend, crea el `.env` opcional e instala las dependencias:
 
 ```bash
-cd speakassist-backend
+cd speakassist-frontend
 cp .env.example .env
+npm install
 ```
 
-Ejecuta el contenedor mediante Podman o Docker:
+**Modo desarrollo** — lanza Vite + la ventana Tauri (y arranca el backend sidecar):
 
 ```bash
-# Opción A: Con Podman Compose (Recomendado en Fedora)
-podman-compose up --build
-
-# Opción B: Con Docker Compose
-docker compose up --build
+npm run tauri dev
 ```
 
-El servidor estará escuchando en `http://127.0.0.1:8000`. Puedes verificar el estado ejecutando:
+**Compilar para producción (AppImage):**
+
 ```bash
-curl http://127.0.0.1:8000/api/v1/config
+npm run tauri build
 ```
 
-> El contenedor usa `network_mode: host`, por lo que alcanza a Ollama directamente en `127.0.0.1:11434`.
+El instalable se genera en `src-tauri/target/release/bundle/appimage/` e incluye el backend sidecar y el capturador.
+
+> No hay que levantar ningún servicio backend por separado: la app lo inicia en `http://127.0.0.1:8000` y lo detiene al cerrarse.
 
 ---
 
-### 3. Preparar el Capturador de Audio (Host)
+### 3. Capturador de Audio (Host)
 
-El capturador es un script de Python 3 (`audio-capturer/capturer.py`) que lee el monitor de audio del sistema (PipeWire/PulseAudio). El overlay lo invoca solo, pero puedes probarlo manualmente:
+El capturador es un script de Python 3 (`audio-capturer/capturer.py`) que lee el monitor de audio del sistema (PipeWire/PulseAudio). La app lo invoca sola; para probarlo manualmente:
 
 ```bash
 python3 audio-capturer/capturer.py --session <session_id>
@@ -209,40 +213,13 @@ python3 audio-capturer/capturer.py --session <session_id>
 
 ---
 
-### 4. Ejecutar la Aplicación Overlay (Frontend)
-
-En otra terminal, navega al frontend, crea el `.env` opcional e instala las dependencias:
-
-```bash
-cd speakassist-frontend
-cp .env.example .env
-npm install
-```
-
-**Modo desarrollo** — lanza Vite + la ventana Tauri:
-
-```bash
-npm run tauri dev
-```
-
-Al pulsar **Iniciar Sesión** dentro de la app, el overlay invocará automáticamente `audio-capturer/capturer.py`.
-
-**Compilar para producción (AppImage):**
-
-```bash
-npm run tauri build
-```
-
-El instalable se genera en `src-tauri/target/release/bundle/appimage/`.
-
----
-
 ### Resumen del orden de arranque
 
 1. `ollama serve` (y asegurar un modelo descargado)
-2. `cd speakassist-backend && podman-compose up --build`
-3. `cd speakassist-frontend && npm install && npm run tauri dev`
-4. En la app: selecciona idioma y modelo → **Iniciar Sesión**
+2. `cd speakassist-frontend && npm install && npm run tauri dev` (o lanzar el AppImage)
+3. En la app: selecciona idioma y modelo → **Iniciar Sesión**
+
+> Al pulsar **Iniciar Sesión**, la app arranca el backend sidecar y lanza automáticamente `audio-capturer/capturer.py`. Al cerrar la app se detienen ambos.
 
 ---
 
@@ -257,12 +234,12 @@ El instalable se genera en `src-tauri/target/release/bundle/appimage/`.
 2. **Estado Activo (Active View):**
    - El sistema comenzará a capturar el audio del sistema y a mostrar la transcripción en burbujas en tiempo real en español.
    - Utiliza el selector **Entrevistador / Yo** para marcar quién habla.
-   - Al cambiar a "Yo", la última intervención del entrevistador se procesa como pregunta, generando una respuesta en formato de puntos clave (*Key Points*).
+   - Al cambiar a "Yo", la última intervención del entrevistador se procesa como pregunta, generando una respuesta sugerida única y contextual.
    - Puedes alternar la visibilidad de la ventana en cualquier momento con `Ctrl+Alt+S` o minimizarla a un **Chip Flotante** draggable.
 
 3. **Finalizar y Exportar (Ended View):**
    - Haz clic en **Detener Sesión**.
-   - Haz clic en **Exportar Sesión** para generar un archivo Markdown completo en la carpeta `speakassist-backend/exports/`.
+   - Haz clic en **Exportar Sesión** para generar un archivo Markdown completo en el directorio `EXPORT_DIR` (por defecto `~/.local/share/speakassist/exports/`).
 
 ---
 
@@ -276,7 +253,7 @@ El instalable se genera en `src-tauri/target/release/bundle/appimage/`.
 | `WHISPER_MODEL_SIZE` | `small` | Tamaño del modelo Whisper (`tiny`, `base`, `small`, `medium`) |
 | `PORT` | `8000` | Puerto del servidor FastAPI |
 | `LOG_LEVEL` | `INFO` | Nivel de logs (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
-| `EXPORT_DIR` | `/app/exports` | Ruta interna para guardar exports en el contenedor |
+| `EXPORT_DIR` | `~/.local/share/speakassist/exports` | Ruta donde se guardan los exports |
 | `MAX_CONTEXT_QUESTIONS` | `5` | Número de preguntas previas para la ventana de contexto |
 | `PAUSE_QUESTION_THRESHOLD_MS` | `1500` | Umbral de pausa en ms |
 | `MIN_QUESTION_LENGTH` | `2` | Longitud mínima de palabras para procesar una pregunta |

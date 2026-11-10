@@ -1,9 +1,9 @@
 # Deployment
-> Deployment specification for the SpeakAssist backend.
+> Deployment specification for the SpeakAssist backend sidecar.
 
 ## Purpose
 
-- Defines the container build.
+- Defines how the backend sidecar is built and bundled into the desktop application.
 - Defines environment variables.
 - Defines the run procedure on Fedora.
 
@@ -11,43 +11,44 @@
 
 Includes:
 
-- Dockerfile and compose file.
+- Backend sidecar build and Tauri registration.
 - Environment variables.
-- Run commands for Podman and Docker.
+- Run procedure.
 
 Excludes:
 
-- The Audio Capturer (host component, reference implementation `audio-capturer/capturer.py`). Its contract is in `INTEGRATIONS.md`.
+- The Audio Capturer (native host component, reference implementation `audio-capturer/capturer.py`). Its contract is in `INTEGRATIONS.md`.
 - The Overlay deployment. Covered by frontend documentation.
 
 ## Definitions
 
-- `Compose file` = `docker-compose.yml` at the backend root.
-- `Host networking` = The container shares the host network namespace.
+- `Sidecar` = The Python/FastAPI backend process bundled with the Tauri app and started/stopped by it.
+- `Sidecar binary` = The self-contained backend executable produced at build time.
 
 ## Deployment Environment
 
 - Target: Linux Fedora with Wayland.
-- Container runtime: Podman by default, Docker compatible.
-- GPU is not required inside the container. Ollama uses the host GPU.
+- Application runtime: Native Tauri application on the host.
+- GPU is not required inside the application. Ollama uses the host GPU.
 
-## Container Build
+## Sidecar Build
 
-Dockerfile requirements:
+- The backend is packaged as a self-contained executable and registered as a Tauri sidecar in `src-tauri/tauri.conf.json`.
+- The sidecar listens on `127.0.0.1:8000` and exposes `/api/v1`.
+- Build requirements: Python 3.12, `faster-whisper` CPU dependencies (`ctranslate2`), and the project dependencies from `pyproject.toml`.
+- The Whisper model cache is persisted in a user cache directory outside the artifact.
+- The `exports` directory is resolved at runtime from `EXPORT_DIR`.
+- The Tauri app starts the sidecar on launch and terminates it on exit.
+- No Dockerfile or docker-compose.yml is required for the final deployment.
 
-- Base image: `python:3.12-slim`.
-- Install `faster-whisper` CPU dependencies (`ctranslate2`).
-- Install the project in editable layout from `pyproject.toml`.
-- Expose port `8000`.
-- Set the working directory to `/app`.
+## Development with Compose (optional)
 
-Compose file requirements:
-
+- Compose is optional and only for backend development.
 - Service name: `backend`.
 - Network mode: `host`.
 - Bind mount `./exports` to `/app/exports`.
 - Bind mount a whisper cache volume for model persistence.
-- Pass all environment variables from `DEPLOYMENT.md`.
+- Pass all environment variables from this document.
 
 ## Environment Variables
 
@@ -57,7 +58,7 @@ Compose file requirements:
 | `WHISPER_MODEL_SIZE` | `small` | faster-whisper model |
 | `PORT` | `8000` | Backend HTTP port |
 | `LOG_LEVEL` | `info` | Logging level |
-| `EXPORT_DIR` | `/app/exports` | Markdown output directory |
+| `EXPORT_DIR` | `~/.local/share/speakassist/exports` | Markdown output directory |
 | `MAX_CONTEXT_QUESTIONS` | `5` | Conversation bubble history window size for suggestions |
 | `PAUSE_QUESTION_THRESHOLD_MS` | `1500` | Pause that ends a bubble (used for `latest` bubble translation) |
 | `MIN_QUESTION_LENGTH` | `2` | Minimum words for a question (legacy, not used by the current pipeline) |
@@ -76,31 +77,35 @@ All variables MUST be validated at startup in `config.py`.
 
 ## Run Procedure
 
-Podman:
+Tauri Application (Production):
 
 ```text
-podman-compose up --build
+cd speakassist-frontend
+npm install && npm run tauri build
 ```
 
-Docker:
+The AppImage will be generated in `src-tauri/target/release/bundle/appimage/`.
+
+Development Mode:
 
 ```text
-docker compose up --build
+cd speakassist-frontend
+npm install && npm run tauri dev
 ```
 
-After the container starts:
+After the application starts:
 
 1. Confirm `GET http://127.0.0.1:8000/api/v1/config` returns `200`.
 2. Confirm the host prerequisites for the Audio Capturer: `python3` and `parec` (package `pulseaudio-utils`) or `pw-record` (package `pipewire-tools`).
-3. Open the Overlay in a local browser window.
+3. The overlay is launched automatically as part of the Tauri application.
 
-The Overlay launches the Audio Capturer (`audio-capturer/capturer.py`) automatically when a session starts; no separate host binary needs to be started manually.
+The Audio Capturer (`audio-capturer/capturer.py`) is launched automatically by the Tauri application when a session starts; no separate host binary needs to be started manually.
 
 ## Update Procedure
 
 - Rebuild with the same commands.
-- The whisper cache volume avoids re-downloading the model.
-- Exported Markdown files persist in the `./exports` bind mount.
+- The user cache directory keeps the Whisper model, avoiding a re-download.
+- Exported Markdown files persist in `EXPORT_DIR`.
 
 ## Health Check
 
@@ -109,7 +114,8 @@ The Overlay launches the Audio Capturer (`audio-capturer/capturer.py`) automatic
 
 ## Related Documents
 
-- `BACKEND.md`
-- `INTEGRATIONS.md`
-- `SECURITY.md`
-- `LOGGING.md`
+- `docs/backend/BACKEND.md`
+- `docs/backend/INTEGRATIONS.md`
+- `docs/backend/SECURITY.md`
+- `docs/backend/LOGGING.md`
+- `docs/frontend/FRONTEND.md`

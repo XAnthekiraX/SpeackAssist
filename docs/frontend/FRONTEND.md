@@ -1,10 +1,10 @@
 # Frontend
-> Frontend specification for the SpeakAssist overlay application.
+> Frontend specification for the unified SpeakAssist desktop overlay application.
 
 ## Purpose
 
-- Defines the frontend stack, architecture, folder structure, and conventions.
-- Defines how the overlay connects to the backend.
+- Defines the frontend stack, architecture, folder structure, and conventions within the unified Tauri application.
+- Defines how the overlay connects to the backend orchestration layer.
 - Defines what the frontend does NOT cover.
 
 ## Scope
@@ -15,11 +15,13 @@ Includes:
 - The presentation, idle, active, and ended view states.
 - The WebSocket events client.
 - The locale structure.
+- Integration with the backend orchestration (audio capture, transcription, LLM).
+- Layer-surface handling on Wayland.
 
 Excludes:
 
-- Backend orchestration. See `docs/backend/BACKEND.md`.
-- The host audio capturer. See `docs/backend/INTEGRATIONS.md`.
+- Backend orchestration internals. See `docs/backend/BACKEND.md`.
+- The host audio capturer internals. See `docs/backend/INTEGRATIONS.md`.
 
 ## Definitions
 
@@ -30,19 +32,35 @@ Excludes:
 - `Active State` = The view while a session runs.
 - `Ended State` = The view after a session stops.
 - `Floating Chip` = The collapsed 56-pixel button that restores the panel.
-- `Key Points` = 3 to 5 short lines of the Suggested Answer.
+- `Suggested Answer` = A single context-aware answer in the interview language plus its Spanish translation.
+- `Overlay surface` = A `wlr-layer-shell` surface on Wayland (layer `overlay`, level 3) that draws above normal windows and above Quickshell. Not managed as a conventional Hyprland window, no decorations, no taskbar entry.
 
 ## Requirements
 
-- The frontend MUST run on the host, outside the container.
+- The frontend MUST run on the host, as part of the unified Tauri application.
 - The frontend MUST use Tauri v2 as the native shell.
 - The frontend MUST use React with Vite and TypeScript.
 - The frontend MUST use Tailwind CSS for styling.
+- The overlay MUST run as an overlay-layer surface on Wayland so it stacks above every normal window and above Quickshell (`hyprctl layers`, level 3), with no compositor decorations or taskbar entry. On X11 it degrades to a regular always-on-top window.
+
+## Compositor constraints (Wayland)
+
+- The surface appears at `hyprctl layers`, level 3 (`overlay`), and MUST NOT appear in `hyprctl clients`.
+- Position is controlled by margins against the monitor's usable area (monitor minus reserved/exclusive zones), not by `setPosition`.
+- Dragging MUST use the compositor's absolute pointer position (`overlay_cursor_position` over Hyprland's IPC socket) and apply incremental deltas; DOM coordinates are surface-relative and cannot drive a surface that the app moves itself.
+- Size is set via the GTK widget size request (`gtk_layer_set_size_request` equivalent); `setSize` on the Tauri window does not apply to layer surfaces.
+- Transparency is owned entirely by the web content (WebKitGTK); Hyprland `blur` no longer applies to non-window surfaces — add `layerrule = blur, speakassist` if the glass effect must survive.
+
+## Runtime dependency
+
+- `libgtk-layer-shell.so.0` is loaded at runtime via `dlopen`. No `gtk-layer-shell-devel` build dependency and no sudo required; on hosts without the library the app degrades to a plain always-on-top window.
+- Exact dragging depends on the compositor reporting the pointer. Hyprland is queried over its IPC socket (`$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock`), with `hyprctl cursorpos` as fallback; on other compositors the drag degrades to an approximate local-residual model.
 - The frontend MUST NOT use a routing library.
 - The frontend MUST NOT use a state management library.
-- The frontend MUST consume the backend at `http://127.0.0.1:8000`.
+- The backend runs as a Tauri sidecar at `http://127.0.0.1:8000`, started and stopped by the application. CORS is configured to allow the Tauri webview origin.
 - The frontend MUST open a single window.
 - The window MUST be always on top.
+- On Wayland, always-on-top is delivered by the `wlr-layer-shell` `overlay` layer; `set_always_on_top` is an X11-only fallback and a no-op on layer surfaces.
 - The window MUST be draggable and resizable.
 - The window MUST be minimized to a Floating Chip and restored from it.
 - The overlay visibility MUST toggle with a configurable global hotkey.
@@ -53,8 +71,7 @@ Excludes:
 
 ## Constraints
 
-- The container does not serve the frontend. The frontend is a native host app.
-- The frontend depends on the running backend container.
+- The application does not require a container. The backend runs as a Tauri sidecar on the host.
 - Always-on-top and the global hotkey require Tauri capabilities configured in `src-tauri`.
 - The webview origin is the Tauri custom protocol. The backend CORS must allow it.
 
@@ -98,13 +115,14 @@ speakassist-frontend/
 │   │   ├── sessions.ts
 │   │   ├── models.ts
 │   │   ├── config.ts
+│   │   ├── overlay.ts         # Layer-surface bridge (move/resize/usable area)
 │   │   └── window.ts          # Tauri window-drag bridge
 │   ├── hooks/
 │   │   ├── useSession.ts      # Lifecycle, start, stop, export
 │   │   ├── useEvents.ts       # WebSocket events channel
 │   │   ├── useModels.ts
 │   │   ├── usePresentation.ts # First-launch presentation flag (localStorage)
-│   │   ├── useDraggable.ts    # Floating Chip drag vs. click logic
+│   │   ├── useDraggable.ts    # Pointer-following drag (residual per frame)
 │   │   └── useHotkey.ts       # Global hotkey registration
 │   ├── components/
 │   │   ├── IdleForm/
@@ -112,6 +130,7 @@ speakassist-frontend/
 │   │   ├── ActivePanel/
 │   │   ├── EndedView/
 │   │   ├── FloatingChip.tsx
+│   │   ├── ResizeGrip.tsx     # Corner resize affordance for the layer surface
 │   │   ├── ThinkingIndicator.tsx
 │   │   ├── ErrorNotice.tsx
 │   │   └── ToggleButton.tsx
@@ -128,7 +147,8 @@ speakassist-frontend/
 │   ├── icons/
 │   ├── src/
 │   │   ├── main.rs
-│   │   └── lib.rs             # Hotkey, always-on-top, capturer commands
+│   │   ├── lib.rs             # Hotkey, capturer and overlay commands
+│   │   └── overlay.rs         # gtk-layer-shell binding via dlopen
 └──────────────────────────────
 ```
 
@@ -144,7 +164,7 @@ speakassist-frontend/
 
 ## Dependencies
 
-- Backend container at `http://127.0.0.1:8000`. See `API.md`.
+- Backend sidecar at `http://127.0.0.1:8000`. See `API.md`.
 - Tauri permissions: `core:window:allow-set-always-on-top`, global-shortcut, and event permissions.
 - WebKitGTK on Linux. Installed externally.
 

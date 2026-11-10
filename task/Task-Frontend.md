@@ -159,6 +159,30 @@ El usuario redefine el comportamiento:
 | 14 | Tests: componentes, hooks, api, integración (fetch mockeado + fake WebSocket). Registros: 107 tests OK; cobertura components 100%, hooks 95.3% stmts / 82.17% branches, api 98.6% stmts; 26 archivos de test. Texto afirmado en español desde `es.json`, sin estilos. `Rebuild` cada iteración. Riesgo: bajo | completada |
 | 15 | Validación final: `tsc`, build Vite, Vitest con cobertura, `cargo check` (si deps de sistema presentes). Registros: `tsc --noEmit` OK, `vite build` OK (JS 187.75 KB / gz 57.97 KB < 1 MB), `cargo check` OK (tauri 2.11.5). Riesgo: bajo | completada |
 
+## Fase H — Aplicación única con backend sidecar (añadida 2026-11-10)
+
+### Problema
+
+El overlay Tauri dependía de un backend en contenedor levantado por separado. El objetivo es una sola aplicación: el frontend y el backend se distribuyen en un único artefacto y la app gestiona el ciclo de vida del backend, sin que el usuario arranque servicios.
+
+### Cambios
+
+| # | Tarea | Acción | Estado |
+|---|-------|--------|--------|
+| H1 | Registrar el binario del backend como `externalBin` en `src-tauri/tauri.conf.json` y ajustar el empaquetado del build. | actualizar | completada |
+| H2 | Arrancar el sidecar en `lib.rs` (`setup`) y detenerlo en `RunEvent::ExitRequested`; exponer su estado a la UI si falla el arranque. | actualizar | completada |
+| H3 | Health check a `GET /api/v1/config` con reintento acotado antes de habilitar el formulario Idle; mensaje en español si el sidecar no responde. | actualizar | completada |
+| H4 | Mantener el Audio Capturer empaquetado como recurso del bundle y validar la resolución de rutas en desarrollo y en producción. | actualizar | completada |
+| H5 | Build único (`npm run tauri build`) y verificación del AppImage con el sidecar y el capturador incluidos; sin contenedor. | actualizar | completada |
+| H6 | Tests de frontend con backend simulado (fetch/WS mockeados), sin sidecar ni contenedor reales. | actualizar | completada |
+| H7 | Sincronizar documentación frontend: `FRONTEND.md`, `API.md`, `DEPLOYMENT.md`, `PAGES.md`, `DESIGN.md`, `TESTING.md`, `USER_FLOW.md`. | actualizar | completada |
+
+### Notas Fase H
+
+- **Decisión de arquitectura:** sidecar de Tauri. El frontend no cambia su contrato: sigue consumiendo `http://127.0.0.1:8000`.
+- **Una sola entrada:** el usuario lanza la app; no se levantan servicios por separado.
+- **Ollama** sigue siendo requisito del host (servicio local con GPU), no se empaqueta.
+
 ## Reglas del ciclo
 
 - Una tarea por iteración; verificar contra la documentación antes de marcar `completada`.

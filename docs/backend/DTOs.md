@@ -131,7 +131,7 @@ Used by `POST /api/v1/sessions/{session_id}/export`.
 
 ```json
 {
-  "export_path": "/app/exports/interview-20260810-183200.md",
+  "export_path": "/home/user/.local/share/speakassist/exports/interview-20260810-183200.md",
   "file_name": "interview-20260810-183200.md"
 }
 ```
@@ -140,7 +140,7 @@ Fields:
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `export_path` | string | Absolute path inside the container |
+| `export_path` | string | Absolute path on the host |
 | `file_name` | string | File name only |
 
 ## ModelInfo

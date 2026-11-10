@@ -27,7 +27,14 @@ Excludes:
 - `Ended session` = A session with status `ended`.
 - `Pause` = A silence period after a speech segment.
 
-## Session Invariants
+## Session Invariants (Unified Application)
+
+- At most one `active` session exists at any time within the backend sidecar.
+- Creating a session while another is active returns `SESSION_ALREADY_ACTIVE`.
+- Stopping an already ended session returns `SESSION_NOT_ACTIVE`.
+- Exporting a non-ended session returns `SESSION_NOT_ENDED`.
+- Closing the audio WebSocket automatically stops the active session.
+- A session `stop` prevents further audio ingestion and answer generation.
 
 - At most one `active` session exists at any time.
 - Creating a session while another is active returns `SESSION_ALREADY_ACTIVE`.
@@ -47,7 +54,8 @@ Excludes:
 - Each Whisper result is stored as a `TranscriptSegment`.
 - Each segment is tagged with the speaker active when its audio was RECEIVED (not when it is transcribed), so audio captured before a speaker toggle keeps its original speaker even when Whisper processes it afterwards.
 - The interview language is set from the first transcript segment when the override is `null`.
-- The interview language override MUST disable the override after the first transcript.
+- The interview language is set from the first transcript segment when the override is `null`.
+- The interview language override MUST disable the override after the first transcript. This is a legacy configuration retained for backward compatibility; the current pipeline auto-detects the language from audio.
 
 ## Question Detection Rules
 
@@ -70,6 +78,8 @@ Excludes:
 ## Real-Time Translation Rules
 
 - The translation unit is the conversation bubble (a speaker turn = consecutive segments of the same speaker), translated to Spanish through the Google Translate web endpoint (`infrastructure/google_translate_client.py`).
+- `all`: the whole bubble is translated as it accumulates — each new segment re-translates the accumulated bubble text (latest-wins supersedes stale accumulations), so the translation covers the whole result, not just the last fragment. Every bubble ends up translated.
+- `latest`: no translation happens during speech; when the turn ends (speaker toggle, silence, or a pause gap longer than `PAUSE_QUESTION_THRESHOLD_MS`), the whole finished bubble is translated once. Only the most recent bubble is translated: a newer finished turn supersedes an older one (latest-wins), so previous bubbles have no translation.
 - The translation mode is `all` (default) or `latest`, set via `POST /sessions/{id}/translation-mode`.
 - `all`: the whole bubble is translated as it accumulates — each new segment re-translates the accumulated bubble text (latest-wins supersedes stale accumulations), so the translation covers the whole result, not just the last fragment. Every bubble ends up translated.
 - `latest`: no translation happens during speech; when the turn ends (speaker toggle, silence, or a pause gap longer than `PAUSE_QUESTION_THRESHOLD_MS`), the whole finished bubble is translated once. Only the most recent bubble is translated: a newer finished turn supersedes an older one (latest-wins), so previous bubbles have no translation.
@@ -159,8 +169,7 @@ Rules:
 
 - Detected or selected languages are `en` and `pt`.
 - The translation target is always Spanish.
-- The key points language equals the interview language.
-- The translated key points language is always Spanish.
+- The answer is in the interview language plus its Spanish translation.
 - The interface language is independent of the interview language.
 
 ## Related Documents

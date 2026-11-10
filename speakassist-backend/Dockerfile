@@ -1,4 +1,10 @@
 # SpeakAssist backend container.
+#
+# DEVELOPMENT ONLY. It is not part of the release flow: the app ships the
+# backend as a Tauri sidecar built with `scripts/build_sidecar.py` and started
+# by the desktop app itself (docs/backend/DEPLOYMENT.md). This file exists only
+# so the backend can be run standalone while developing.
+#
 # Requirements per docs/backend/DEPLOYMENT.md:
 # - Base image python:3.12-slim
 # - Install faster-whisper CPU dependencies (ctranslate2)

@@ -11,6 +11,7 @@ import {
   stopSession,
 } from "./api/sessions";
 import { getModels } from "./api/models";
+import { getConfig } from "./api/config";
 import {
   installFakeWebSocket,
   latestSocket,
@@ -47,10 +48,14 @@ vi.mock("./api/sessions", () => ({
   setSpeaker: vi.fn(),
   setTranslationMode: vi.fn(),
 }));
+vi.mock("./api/config", () => ({
+  getConfig: vi.fn(),
+}));
 
 const mockedStartAudioCapture = vi.mocked(startAudioCapture);
 const mockedStopAudioCapture = vi.mocked(stopAudioCapture);
 const mockedGetModels = vi.mocked(getModels);
+const mockedGetConfig = vi.mocked(getConfig);
 const mockedCreateSession = vi.mocked(createSession);
 const mockedStopSession = vi.mocked(stopSession);
 const mockedExportSession = vi.mocked(exportSession);
@@ -79,13 +84,32 @@ function endedStatus(): SessionStatusResponse {
 }
 
 describe("App integration", () => {
+  /**
+   * `overlay_supported` decides between the layer-shell surface (Wayland) and a
+   * regular always-on-top window (X11). Every other command resolves to `true`.
+   */
+  function mockSurfaceMode(
+    overlay: boolean,
+    usable: { width: number; height: number } | null = null,
+  ): void {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "overlay_supported") {
+        return overlay;
+      }
+      if (command === "overlay_usable_area") {
+        return usable;
+      }
+      return true;
+    });
+  }
+
   beforeEach(() => {
     localStorage.clear();
     installFakeWebSocket();
     invokeMock.mockReset();
     currentMonitorMock.mockReset();
     getCurrentWindowMock.mockReset();
-    invokeMock.mockResolvedValue(true);
+    mockSurfaceMode(false);
     currentMonitorMock.mockResolvedValue({
       position: { x: 0, y: 0 },
       size: { width: 1920, height: 1080 },
@@ -106,6 +130,7 @@ describe("App integration", () => {
     mockedStartAudioCapture.mockResolvedValue(undefined);
     mockedStopAudioCapture.mockResolvedValue(undefined);
     mockedGetModels.mockReset();
+    mockedGetConfig.mockReset();
     mockedCreateSession.mockReset();
     mockedStopSession.mockReset();
     mockedExportSession.mockReset();
@@ -116,6 +141,10 @@ describe("App integration", () => {
     mockedGetModels.mockResolvedValue([
       { name: "qwen2.5:7b", sizeBytes: 1000, family: "qwen2", modifiedAt: "t" },
     ]);
+    mockedGetConfig.mockResolvedValue({
+      allowedLanguages: ["en", "pt"],
+      maxContextQuestions: 5,
+    });
   });
 
   afterEach(() => {
@@ -294,6 +323,78 @@ describe("App integration", () => {
     expect(startDraggingMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText("SpeakAssist", { selector: "main" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mostrar panel" })).toBeInTheDocument();
+  });
+
+  it("positions and resizes the layer-shell overlay surface on mount", async () => {
+    mockSurfaceMode(true);
+    await renderApp();
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("overlay_move", { x: 1528, y: 12 }),
+    );
+    expect(invokeMock).toHaveBeenCalledWith("overlay_resize", { width: 380, height: 600 });
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Ocultar panel" })[0]);
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("overlay_resize", { width: 56, height: 56 }),
+    );
+  });
+
+  it("drags the layer-shell chip with the pointer deltas from the compositor", async () => {
+    mockSurfaceMode(true);
+    await renderApp();
+    fireEvent.click(screen.getAllByRole("button", { name: "Ocultar panel" })[0]);
+    const chip = await screen.findByRole("button", { name: "Mostrar panel" });
+    const startDraggingMock = getCurrentWindowMock.mock.results[0]?.value.startDragging as
+      | ReturnType<typeof vi.fn>
+      | undefined;
+    invokeMock.mockClear();
+
+    const positions = [
+      { x: 1000, y: 100 },
+      { x: 1050, y: 120 },
+    ];
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "overlay_cursor_position") {
+        return positions.shift() ?? null;
+      }
+      return true;
+    });
+
+    fireEvent.mouseDown(chip, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.mouseMove(window, { clientX: 60, clientY: 30 });
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("overlay_move", { x: 1578, y: 32 }),
+    );
+    fireEvent.mouseUp(window);
+    fireEvent.click(chip);
+
+    expect(startDraggingMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Mostrar panel" })).toBeInTheDocument();
+  });
+
+  it("uses the compositor's usable area to sit exactly on the top-right corner", async () => {
+    mockSurfaceMode(true, { width: 1850, height: 1060 });
+    await renderApp();
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("overlay_move", { x: 1458, y: 12 }),
+    );
+  });
+
+  it("resizes the overlay surface from the corner grip", async () => {
+    mockSurfaceMode(true);
+    await renderApp();
+    const grip = screen.getByTestId("resize-grip");
+
+    fireEvent.mouseDown(grip, { button: 0, clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(grip, { clientX: 160, clientY: 140 });
+    fireEvent.mouseUp(grip);
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("overlay_resize", { width: 440, height: 640 }),
+    );
   });
 
   it("clamps the restored panel back inside the monitor work area", async () => {

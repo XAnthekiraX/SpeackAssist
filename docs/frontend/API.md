@@ -3,8 +3,8 @@
 
 ## Purpose
 
-- Defines how the frontend consumes the backend.
-- Defines base URL, headers, and WebSocket endpoints.
+- Defines how the frontend (overlay) communicates with the backend sidecar run by the unified Tauri application.
+- Defines base URL, headers, and WebSocket endpoints within the unified Tauri application.
 
 ## Scope
 
@@ -16,19 +16,22 @@ Includes:
 
 Excludes:
 
-- Backend endpoint definitions. See `docs/backend/ENDPOINTS.md`.
-- Payload schemas. See `docs/backend/DTOs.md`.
+- Backend endpoint definitions as a separate service. See `docs/backend/ENDPOINTS.md`.
+- Payload schemas as separate DTOs. See `docs/backend/DTOs.md`.
 
 ## Definitions
 
 - `Base URL` = `http://127.0.0.1:8000`.
 - `Event` = A WebSocket message from the events channel.
+- `Backend Sidecar` = The Python FastAPI backend built as a Tauri sidecar and started/stopped by the application.
 
-## Base URL
+## Base URL (Backend Sidecar)
 
 - The base URL MUST come from `VITE_API_BASE_URL`.
 - The default base URL is `http://127.0.0.1:8000`.
 - No trailing slash is appended.
+- The backend runs as a sidecar process launched by the application on the same host.
+- CORS is configured to allow the Tauri webview origin `tauri://localhost`.
 
 ## Origin and CORS
 
